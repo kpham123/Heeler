@@ -1,0 +1,58 @@
+# Fork-only. Builds a branch for the Simulator with the screenshot harness in
+# .fork/ patched in, drives one screen in demo mode and uploads the PNGs.
+name: Fork shots
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch to screenshot
+        required: true
+      test:
+        description: testLoadMore, testSort or testPrompt
+        required: true
+
+run-name: Shots ${{ inputs.test }} on ${{ inputs.ref }}
+
+jobs:
+  shots:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          path: .fork-harness
+          sparse-checkout: .fork
+      - name: Select Xcode 27.2
+        run: echo "DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer" >> "$GITHUB_ENV"
+      - name: Patch in the harness
+        env:
+          TEST: ${{ inputs.test }}
+        run: |
+          which xcodegen || brew install xcodegen
+          python3 .fork-harness/.fork/apply_shots.py "$TEST"
+          xcodegen generate
+      - name: Boot a Simulator
+        run: |
+          xcrun simctl boot "iPhone 18 Pro" || true
+          xcrun simctl bootstatus "iPhone 18 Pro" -b
+          xcrun simctl status_bar "iPhone 18 Pro" override --time 9:41 --batteryState charged --batteryLevel 100
+          mkdir -p /tmp/shots
+      - name: Drive the screen
+        env:
+          TEST: ${{ inputs.test }}
+        run: |
+          xcodebuild test -project Heeler.xcodeproj -scheme HeelerShots \
+            -destination 'platform=iOS Simulator,name=iPhone 18 Pro' \
+            -clonedSourcePackagesDirPath .ci/source-packages \
+            -only-testing:"HeelerShots/ForkShots/$TEST" ARCHS="$(uname -m)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots-${{ inputs.test }}
+          path: /tmp/shots
+          if-no-files-found: ignore
