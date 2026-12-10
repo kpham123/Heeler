@@ -1,0 +1,81 @@
+# Fork-only. Runs the HeelerKit unit tests and the repo's Ubuntu checks on a
+# GitHub-hosted macOS runner, since upstream's `xcode-27` runner is not here.
+# Started by hand or by pushing a `test/**` branch; the fork is synced manually.
+name: Fork test
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or commit to test
+        required: true
+        default: main
+      filter:
+        description: swift test --filter pattern (empty runs the whole macOS unit lane)
+        required: false
+        default: ''
+  push:
+    branches: ['test/**']
+
+concurrency:
+  group: fork-test-${{ github.event.inputs.ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.inputs.ref || github.ref }}
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: |
+          make check-agent-docs
+          make check-test-membership
+          make check-invariants
+          python3 scripts/check-localizations.py
+
+  macos-unit:
+    name: macOS unit tests (HeelerKit)
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.inputs.ref || github.ref }}
+          fetch-depth: 0
+      - name: Select the newest Xcode 27
+        run: |
+          xcode=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -1)
+          if [ -z "$xcode" ]; then
+            echo "No Xcode 27 on this image; found:"; ls -d /Applications/Xcode*.app
+            exit 1
+          fi
+          echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
+          echo "Using $xcode"
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+      - name: Restore HeelerKit build cache
+        uses: actions/cache@v4
+        with:
+          path: Packages/HeelerKit/.build
+          key: fork-heelerkit-build-v1-${{ runner.arch }}-${{ hashFiles('Packages/HeelerKit/**', 'Packages/HeelerSSH/Package.swift') }}
+          restore-keys: |
+            fork-heelerkit-build-v1-${{ runner.arch }}-
+      - name: Run HeelerKit unit tests
+        env:
+          FILTER: ${{ github.event.inputs.filter }}
+        run: |
+          if [ -n "$FILTER" ]; then
+            cd Packages/HeelerKit
+            swift test --filter "$FILTER"
+          else
+            make test-ci-macos-unit
+          fi
