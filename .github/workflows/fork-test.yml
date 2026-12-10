@@ -1,5 +1,5 @@
-# Fork-only. Runs the HeelerKit unit tests and the repo's Ubuntu checks on a
-# GitHub-hosted macOS runner, since upstream's `xcode-27` runner is not here.
+# Fork-only. Runs the HeelerKit unit tests and the repo's Ubuntu checks on the
+# GitHub-hosted `xcode-27` runner, the one upstream CI uses.
 # Started by hand or by pushing a `test/**` branch; the fork is synced manually.
 name: Fork test
 
@@ -42,7 +42,7 @@ jobs:
 
   macos-unit:
     name: macOS unit tests (HeelerKit)
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
